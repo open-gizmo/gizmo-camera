@@ -1,8 +1,11 @@
 // The request wrapper (fetchEsp) and the Wi-Fi and device calls come from the gizmo-common layer: only the calls of the camera are here
 
+const CAMERA_TIMEOUT = 10000; // Milliseconds to read the camera (the device answers nothing else while it takes a snapshot, up to 4 seconds)
+const SNAPSHOT_TIMEOUT = 30000; // Milliseconds for a snapshot (a few hundred KB at full resolution, over a weak Wi-Fi)
+
 // Fetch what the camera can do: its sensor, resolutions, quality range and flash
 export const getCamera = async () => {
-    const response = await fetchEsp('/api/camera');
+    const response = await fetchEsp('/api/camera', { timeout: CAMERA_TIMEOUT });
     return readData(response);
 };
 
@@ -34,6 +37,7 @@ export const takeSnapshot = async ({ resolution, quality, flash }) => {
             },
             responseType: 'blob',
             retry: 0,
+            timeout: SNAPSHOT_TIMEOUT,
             onResponse: ({ response }) => {
                 responseHeaders = response.headers;
             }

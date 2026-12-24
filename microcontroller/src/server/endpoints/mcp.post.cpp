@@ -10,6 +10,9 @@ namespace {
 	constexpr int INVALID_REQUEST = -32600;
 	constexpr int INTERNAL_ERROR = -32603;
 
+	// Attribute of a request whose body is bigger than any MCP message to the camera
+	constexpr const char *BODY_TOO_LARGE_ATTRIBUTE = "bodyTooLarge";
+
 	// JSON response of a snapshot result, with the image streamed as base64 straight from the frame buffer (no copy of the photo), giving the frame back to the camera when the request ends (sent, or the client gone)
 	class McpSnapshotResponse : public AsyncAbstractResponse {
 	public:
@@ -153,8 +156,8 @@ namespace {
 			return;
 		}
 
-		// Refuse bodies bigger than any MCP message to the camera
-		if (request->contentLength() > gizmo::MAX_REQUEST_BODY_SIZE) {
+		// Refuse a body that was too large (it was left out while it arrived)
+		if (request->hasAttribute(BODY_TOO_LARGE_ATTRIBUTE)) {
 			sendJsonRpcError(request, 413, INVALID_REQUEST, "Request too large");
 			return;
 		}
@@ -169,7 +172,7 @@ namespace {
 		// Read the message (the protocol copies what it keeps, so the body can be freed right after)
 		const McpRequestHeaders headers = { getHeaderValue(request, "MCP-Protocol-Version"), getHeaderValue(request, "Mcp-Method"), getHeaderValue(request, "Mcp-Name") };
 		JsonDocument response;
-		const McpReply reply = handleMcpMessage(body, request->contentLength(), headers, buildServerInfo(), response);
+		const McpReply reply = handleMcpMessage(body, strlen(body), headers, buildServerInfo(), response); // Not the Content-Length: a chunked request has none
 		gizmo::releaseRequestBody(request);
 
 		// Send the answer
@@ -196,7 +199,11 @@ namespace {
 void setupMcpRoute() {
 	// POST: gather the body, then answer the message
 	server.on("/mcp", HTTP_POST, handleMcpRequest, nullptr, [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
-		gizmo::accumulateRequestBody(request, data, len, index, total); // A body that is too large is left out, and refused once the request is complete
+		// Gather the next piece (a body that is too large is left out, and refused once the request is complete)
+		const gizmo::RequestBodyResult body = gizmo::accumulateRequestBody(request, data, len, index, total);
+		if (body.state == gizmo::RequestBodyState::TooLarge) {
+			request->setAttribute(BODY_TOO_LARGE_ATTRIBUTE, true);
+		}
 	});
 
 	// Any other method: the server offers no stream to GET, and has no session to DELETE

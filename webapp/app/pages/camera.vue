@@ -27,6 +27,7 @@ import { useGlobalStore } from '~/composables/stores/useGlobalStore.js';
 const globalStore = useGlobalStore();
 const { t, locale } = useI18n();
 const openPicker = ref(''); // Picker currently open ('resolution', 'quality', or none)
+const isTakingSnapshot = ref(false);
 
 // What the camera can do, and the options of the next snapshot
 const camera = computed(() => globalStore.value.camera);
@@ -88,14 +89,18 @@ const handleQualitySelect = quality => {
     options.value.quality = quality;
 };
 
-// Take a snapshot with the chosen options
+// Take a snapshot with the chosen options (one at a time: the busy indicator stops the pointer but not the keyboard, and each press would be another photo and another flash)
 const handleSnapshotPress = async () => {
+    if (isTakingSnapshot.value) return;
+
     try {
+        isTakingSnapshot.value = true;
         setBusy(true, { label: t('pages.camera.takingSnapshot') });
         await captureSnapshot();
     } catch (error) {
         handleBackendErrors({ error, defaultMessage: t('pages.camera.snapshotError'), showDialog: true });
     } finally {
+        isTakingSnapshot.value = false;
         setBusy(false);
     }
 };

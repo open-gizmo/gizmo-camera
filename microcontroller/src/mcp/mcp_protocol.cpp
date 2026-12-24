@@ -34,7 +34,7 @@ namespace {
 	constexpr const char *GET_CAMERA_INFO_TOOL = "get_camera_info";
 
 	// What the server tells agents about itself
-	constexpr const char *SERVER_INSTRUCTIONS = "A camera (ESP32-CAM with an OV2640 sensor) on the local network. Call take_snapshot to see what it sees right now: every call takes a new photo. The default SVGA resolution is enough to understand a scene; ask for UXGA only to read small details, it is slower and costs more tokens. Turn the flash on in the dark. The camera takes one snapshot at a time: if it is busy, wait a moment and try again.";
+	constexpr const char *SERVER_INSTRUCTIONS = "A camera (an ESP32-CAM) on the local network. Call take_snapshot to see what it sees right now: every call takes a new photo. The default SVGA resolution is enough to understand a scene; ask for UXGA only to read small details, it is slower and costs more tokens. Turn the flash on in the dark. The camera takes one snapshot at a time: if it is busy, wait a moment and try again.";
 
 	// Era of a request: the 2026-07-28 revision, or an earlier one
 	enum class ProtocolEra : uint8_t {
@@ -220,15 +220,24 @@ namespace {
 		return nullptr;
 	}
 
+	// Check whether a value is a whole number in a range (10 and 10.0 are, like in JSON Schema; 10.5 and "10" aren't)
+	bool isWholeNumberBetween(JsonVariantConst value, int minimum, int maximum) {
+		if (!value.is<double>()) {
+			return false;
+		}
+		const double number = value.as<double>();
+		return number >= minimum && number <= maximum && number == static_cast<int>(number);
+	}
+
 	// Read the arguments of take_snapshot, writing the problem into message when one is wrong
-	bool readSnapshotArguments(JsonObjectConst arguments, const McpServerInfo &info, CaptureOptions &options, char *message, size_t messageSize) {
+	bool readSnapshotArguments(JsonObjectConst arguments, const McpServerInfo &info, CaptureOptions &options, std::string &message) {
 		options = { getDefaultMcpResolutionIndex(info.maxResolutionIndex), JPEG_QUALITY_DEFAULT, false };
 
 		// Refuse arguments the tool doesn't take
 		const char *const knownNames[] = { "resolution", "quality", "flash" };
 		const char *unknownArgument = findUnknownArgument(arguments, knownNames, info.hasFlash ? 3 : 2);
 		if (unknownArgument != nullptr) {
-			snprintf(message, messageSize, "Unknown argument \"%s\": take_snapshot takes resolution, quality and flash", unknownArgument);
+			message = std::string("Unknown argument \"") + unknownArgument + "\": take_snapshot takes " + (info.hasFlash ? "resolution, quality and flash" : "resolution and quality");
 			return false;
 		}
 
@@ -237,17 +246,17 @@ namespace {
 		if (!resolution.isNull()) {
 			const int resolutionIndex = resolution.is<const char *>() ? findResolutionIndex(resolution.as<const char *>()) : RESOLUTION_NOT_FOUND;
 			if (resolutionIndex == RESOLUTION_NOT_FOUND || static_cast<size_t>(resolutionIndex) > info.maxResolutionIndex) {
-				snprintf(message, messageSize, "resolution must be one of QQVGA to %s (the largest this sensor can take)", RESOLUTIONS[info.maxResolutionIndex].name);
+				message = std::string("resolution must be one of QQVGA to ") + RESOLUTIONS[info.maxResolutionIndex].name + " (the largest this sensor can take)";
 				return false;
 			}
 			options.resolutionIndex = static_cast<size_t>(resolutionIndex);
 		}
 
-		// Read the JPEG quality (a whole number in range: 10.5 or "10" are refused)
+		// Read the JPEG quality
 		JsonVariantConst quality = arguments["quality"];
 		if (!quality.isNull()) {
-			if (!quality.is<int>() || quality.as<int>() < JPEG_QUALITY_MIN || quality.as<int>() > JPEG_QUALITY_MAX) {
-				snprintf(message, messageSize, "quality must be a whole number from %u to %u", JPEG_QUALITY_MIN, JPEG_QUALITY_MAX);
+			if (!isWholeNumberBetween(quality, JPEG_QUALITY_MIN, JPEG_QUALITY_MAX)) {
+				message = "quality must be a whole number from " + std::to_string(JPEG_QUALITY_MIN) + " to " + std::to_string(JPEG_QUALITY_MAX);
 				return false;
 			}
 			options.quality = static_cast<uint8_t>(quality.as<int>());
@@ -257,7 +266,7 @@ namespace {
 		JsonVariantConst flash = arguments["flash"];
 		if (!flash.isNull()) {
 			if (!flash.is<bool>()) {
-				snprintf(message, messageSize, "flash must be true or false");
+				message = "flash must be true or false";
 				return false;
 			}
 			options.useFlash = flash.as<bool>();
@@ -276,9 +285,9 @@ namespace {
 
 		// Read the arguments, telling the agent what's wrong so it can try again
 		CaptureOptions options;
-		char message[128];
-		if (!readSnapshotArguments(arguments, info, options, message, sizeof(message))) {
-			return writeToolError(response, id, info, message);
+		std::string message;
+		if (!readSnapshotArguments(arguments, info, options, message)) {
+			return writeToolError(response, id, info, message.c_str());
 		}
 
 		// Prepare the result: a text with the details, then the image (its data is streamed in by the web server)
@@ -355,9 +364,8 @@ namespace {
 		}
 
 		// Unknown tool
-		char message[96];
-		snprintf(message, sizeof(message), "Unknown tool: %s", toolName);
-		return writeError(response, id, errorStatus, INVALID_PARAMS, message);
+		const std::string message = std::string("Unknown tool: ") + toolName;
+		return writeError(response, id, errorStatus, INVALID_PARAMS, message.c_str());
 	}
 
 	/******************************** Eras ********************************/

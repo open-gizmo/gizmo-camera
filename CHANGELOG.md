@@ -4,6 +4,14 @@ What changed in each release. New notes go under **Unreleased** while the work i
 
 ## Unreleased
 
+Flash the new firmware to get these.
+
+- A sensor that stops answering no longer makes the camera restart: the snapshot fails after about 4 seconds with an error, and the web app, the API and the Wi-Fi keep running.
+- A snapshot never comes back at the old resolution or quality when the sensor refused the new ones: it fails with an error, and the next one sets them again.
+- The camera page takes one snapshot at a time: pressing Enter again while one is being taken used to take more, each with its flash. A camera that doesn't answer shows an error after 30 seconds, instead of keeping the page waiting.
+- MCP server: `take_snapshot` accepts a quality written as `10.0`, and its error messages are no longer cut in the middle.
+- The guide for agents (`/llms.txt`) no longer says that every camera stops at UXGA: a board with a bigger sensor (OV3660, OV5640) takes larger snapshots.
+
 ## v1.1.2 - 2026-11-25
 
 - gizmo-common v2.7.0: when the device sends an answer the web app can't read, it now shows an error ("The device sent an answer the app could not read.") instead of carrying on with empty values. Flash the new firmware to get it.

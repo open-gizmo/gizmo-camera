@@ -124,6 +124,22 @@ describe('captureSnapshot', () => {
         await vi.waitFor(() => expect(shownDialogs.length).toBe(1));
         expect(shownDialogs[0].message).toBe('The camera is busy with another snapshot. Try again in a moment.');
     });
+
+    // Pressing Enter again under the busy indicator used to take more photos, each with its flash
+    it('takes one snapshot at a time', async () => {
+        const wrapper = await mountSuspended(CameraPage);
+        await vi.waitFor(() => expect(wrapper.text()).toContain('Take snapshot'));
+        const button = wrapper.findAll('button').find(button => button.text().includes('Take snapshot'));
+        button.trigger('click');
+        button.trigger('click');
+        await vi.waitFor(() => expect(wrapper.text()).toContain('412 ms'));
+        expect(snapshotQueries).toHaveLength(1);
+
+        // Expect the next press to take another one
+        await button.trigger('click');
+        await vi.waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledOnce()); // The new snapshot took the place of the first one
+        expect(snapshotQueries).toHaveLength(2);
+    });
 });
 
 // Camera page: what it shows for each state of the camera
