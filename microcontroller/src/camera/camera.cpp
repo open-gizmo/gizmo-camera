@@ -1,6 +1,7 @@
 #include "camera.h"
 #include <Arduino.h>
 #include <atomic>
+#include <esp_task_wdt.h>
 #include "camera_pins.h"
 #include "../serial/serial.h"
 
@@ -37,6 +38,10 @@ namespace {
 	constexpr uint8_t STALE_FRAMES = 1;
 	constexpr uint8_t SETTINGS_CHANGE_FRAMES = 3;
 	constexpr uint8_t FLASH_FRAMES = 2;
+
+	// Setting of the sensor that isn't known, because its last change failed (so the next snapshot applies it again)
+	constexpr size_t UNKNOWN_RESOLUTION_INDEX = RESOLUTION_COUNT;
+	constexpr uint8_t UNKNOWN_QUALITY = 255;
 
 	// State of the camera (written in setup, then only by the holder of the snapshot)
 	CameraInfo cameraInfo = { false, "unknown", UXGA_RESOLUTION_INDEX };
@@ -137,37 +142,73 @@ namespace {
 		return true;
 	}
 
-	// Throw away frames that are stale or taken with the old settings
-	void discardFrames(uint8_t count) {
-		for (uint8_t index = 0; index < count; index++) {
-			camera_fb_t *frame = esp_camera_fb_get();
-			if (frame != nullptr) {
-				esp_camera_fb_return(frame);
-			}
+	// Wait for the next frame (nullptr if the sensor gives none for 4 seconds, the limit of the camera driver)
+	camera_fb_t *getNextFrame() {
+		// Tell the watchdog that the task is alive: one wait fits in its 5 seconds, several in a row may not, and the board would restart
+		if (esp_task_wdt_status(nullptr) == ESP_OK) {
+			esp_task_wdt_reset();
 		}
+		return esp_camera_fb_get();
 	}
 
-	// Apply the resolution and quality of a snapshot, returning how many frames to throw away before it
-	uint8_t applySnapshotSettings(const CaptureOptions &options) {
+	// Throw away frames that are stale or taken with the old settings (false as soon as the sensor gives no frame: the next ones would only wait again)
+	bool discardFrames(uint8_t count) {
+		for (uint8_t index = 0; index < count; index++) {
+			camera_fb_t *frame = getNextFrame();
+			if (frame == nullptr) {
+				return false;
+			}
+			esp_camera_fb_return(frame);
+		}
+		return true;
+	}
+
+	// Apply the resolution and quality of a snapshot, and say how many frames to throw away before it (false if the sensor refused them)
+	bool applySnapshotSettings(const CaptureOptions &options, uint8_t &framesToDiscard) {
 		sensor_t *sensor = esp_camera_sensor_get();
-		uint8_t framesToDiscard = STALE_FRAMES;
+		framesToDiscard = STALE_FRAMES;
 
 		// Change the resolution
 		if (options.resolutionIndex != currentResolutionIndex) {
-			sensor->set_framesize(sensor, FRAME_SIZES[options.resolutionIndex]);
+			currentResolutionIndex = UNKNOWN_RESOLUTION_INDEX;
+			if (sensor->set_framesize(sensor, FRAME_SIZES[options.resolutionIndex]) != 0) {
+				return false;
+			}
 			currentResolutionIndex = options.resolutionIndex;
 			framesToDiscard = SETTINGS_CHANGE_FRAMES;
 		}
 
 		// Change the quality
 		if (options.quality != currentQuality) {
-			sensor->set_quality(sensor, options.quality);
+			currentQuality = UNKNOWN_QUALITY;
+			if (sensor->set_quality(sensor, options.quality) != 0) {
+				return false;
+			}
 			currentQuality = options.quality;
 			framesToDiscard = SETTINGS_CHANGE_FRAMES;
 		}
 
-		// Return the number of frames to throw away
-		return framesToDiscard;
+		// The sensor has the settings of the snapshot
+		return true;
+	}
+
+	// Throw away the stale frames and take the snapshot, with the flash LED on if asked (nullptr if the sensor gave no frame)
+	camera_fb_t *takeFrame(uint8_t framesToDiscard, bool useFlash) {
+		// Turn the flash LED on, and give the exposure a moment to adapt (the snapshot takes a few hundred ms anyway)
+		if (useFlash) {
+			digitalWrite(FLASH_LED_GPIO_NUM, HIGH);
+			delay(FLASH_WARMUP_MS);
+			framesToDiscard = max(framesToDiscard, FLASH_FRAMES);
+		}
+
+		// Throw away the stale frames, then take the snapshot
+		camera_fb_t *frame = discardFrames(framesToDiscard) ? getNextFrame() : nullptr;
+
+		// Turn the flash LED off
+		if (useFlash) {
+			digitalWrite(FLASH_LED_GPIO_NUM, LOW);
+		}
+		return frame;
 	}
 }
 
@@ -219,28 +260,14 @@ SnapshotResult takeSnapshot(const CaptureOptions &options, camera_fb_t *&frame, 
 		return SnapshotResult::Busy;
 	}
 
-	// Apply the settings of the snapshot
+	// Apply the settings of the snapshot, then take it
 	const uint32_t startedAt = millis();
-	uint8_t framesToDiscard = applySnapshotSettings(options);
+	uint8_t framesToDiscard = 0;
+	frame = applySnapshotSettings(options, framesToDiscard) ? takeFrame(framesToDiscard, options.useFlash) : nullptr;
 
-	// Turn the flash LED on, and give the exposure a moment to adapt (the snapshot takes a few hundred ms anyway)
-	if (options.useFlash) {
-		digitalWrite(FLASH_LED_GPIO_NUM, HIGH);
-		delay(FLASH_WARMUP_MS);
-		framesToDiscard = max(framesToDiscard, FLASH_FRAMES);
-	}
-
-	// Throw away the stale frames, then take the snapshot
-	discardFrames(framesToDiscard);
-	frame = esp_camera_fb_get();
-
-	// Turn the flash LED off
-	if (options.useFlash) {
-		digitalWrite(FLASH_LED_GPIO_NUM, LOW);
-	}
-
-	// Give the camera back if the sensor gave no frame
+	// Give the camera back if the sensor refused the settings or gave no frame
 	if (frame == nullptr) {
+		printLogfln("Snapshot failed after %lu ms", millis() - startedAt);
 		isSnapshotHeld = false;
 		return SnapshotResult::Failed;
 	}

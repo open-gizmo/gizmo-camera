@@ -32,7 +32,7 @@ const TAKE_SNAPSHOT_TOOL = 'take_snapshot';
 const GET_CAMERA_INFO_TOOL = 'get_camera_info';
 
 // What the server tells agents about itself (the same text as the firmware)
-const SERVER_INSTRUCTIONS = 'A camera (ESP32-CAM with an OV2640 sensor) on the local network. Call take_snapshot to see what it sees right now: every call takes a new photo. The default SVGA resolution is enough to understand a scene; ask for UXGA only to read small details, it is slower and costs more tokens. Turn the flash on in the dark. The camera takes one snapshot at a time: if it is busy, wait a moment and try again.';
+const SERVER_INSTRUCTIONS = 'A camera (an ESP32-CAM) on the local network. Call take_snapshot to see what it sees right now: every call takes a new photo. The default SVGA resolution is enough to understand a scene; ask for UXGA only to read small details, it is slower and costs more tokens. Turn the flash on in the dark. The camera takes one snapshot at a time: if it is busy, wait a moment and try again.';
 
 /******************************** Helpers ********************************/
 

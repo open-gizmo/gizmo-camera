@@ -113,4 +113,12 @@ describe('mock capture', () => {
         expect(statusCode).toBe(503);
         expect(response.errorId).toBe('camera_unavailable');
     });
+
+    // The firmware reads the options before it looks at the sensor, so the mock used to answer another error
+    it('refuses wrong options first, also without a sensor', async () => {
+        getEspMockState().camera.isAvailable = false;
+        const { statusCode, response } = await capture('/api/capture?quality=3');
+        expect(statusCode).toBe(400);
+        expect(response.errorId).toBe('invalid_quality');
+    });
 });

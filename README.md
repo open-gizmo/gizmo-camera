@@ -397,6 +397,7 @@ The workflow only runs on `main`, and needs these secrets, on the repository or 
 - The web UI does not open after joining Wi-Fi: make sure your phone or computer is on the same network as the camera and try the `gizmo-camera.local` hostname if your router supports mDNS, or the IP address shown by your router.
 - Snapshots are slow at full resolution: a 1600 × 1200 JPEG is a few hundred KB over Wi-Fi. Pick a smaller resolution or a lower quality when you don't need every detail.
 - A request answers `camera_busy`: another snapshot was being taken or sent at the same moment. Try again once it's done.
+- A request answers `capture_failed` after about 4 seconds: the sensor gave no photo. Try again, or with a higher `quality` number (a very detailed scene at the best quality can be too big for the frame buffer). If it keeps failing, check the ribbon cable of the camera and restart the board.
 - An AI agent can't connect to the MCP server: check that the computer running the agent is on the same network as the camera, and use the camera's IP address in the MCP URL if `gizmo-camera.local` doesn't resolve there. Agents in the cloud (for example connectors added on claude.ai) can't reach a camera on your home network.
 - The AP setup flow never appears: power-cycle the device and check the firmware logs (the `debug` build profile) for Wi-Fi connection errors.
 

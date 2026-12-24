@@ -16,7 +16,7 @@ enum class SnapshotResult : uint8_t {
 	Ok,
 	Busy, // Another snapshot is being taken or sent
 	Unavailable, // The sensor didn't start
-	Failed // The sensor gave no frame
+	Failed // The sensor refused the settings, or gave no frame
 };
 
 // Start the camera and the flash LED, and take a test snapshot (the firmware keeps running without a camera, so the web app can still say what's wrong)

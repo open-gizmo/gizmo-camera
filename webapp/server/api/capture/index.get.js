@@ -11,13 +11,13 @@ export default defineEventHandler(async event => {
         // Get the current mock device state
         const state = getEspMockState();
 
+        // Read the snapshot options with the firmware rules
+        const options = parseCaptureOptions({ query: getQuery(event), camera: state.camera });
+
         // A camera whose sensor didn't start takes no snapshots
         if (!state.camera.isAvailable) {
             throw new EspMockError(503, 'camera_unavailable', 'The camera sensor did not start');
         }
-
-        // Read the snapshot options with the firmware rules
-        const options = parseCaptureOptions({ query: getQuery(event), camera: state.camera });
 
         // Take the time of a real snapshot
         const captureTimeMs = CAPTURE_TIME_MS + (options.useFlash ? FLASH_WARMUP_MS : 0);

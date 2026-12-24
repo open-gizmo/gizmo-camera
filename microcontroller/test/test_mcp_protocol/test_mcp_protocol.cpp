@@ -262,6 +262,42 @@ void test_snapshot_refuses_wrong_arguments() {
 	TEST_ASSERT_EQUAL_STRING("quality must be a whole number from 4 to 63", getResultText());
 }
 
+// Some clients write whole numbers with a decimal point, which JSON Schema counts as integers: 10.0 used to be refused
+void test_snapshot_takes_whole_numbers_with_a_decimal_point() {
+	const McpReply reply = callSnapshot("{\"quality\":10.0}");
+	TEST_ASSERT_EQUAL(McpReplyKind::Snapshot, reply.kind);
+	TEST_ASSERT_EQUAL_UINT8(10, reply.snapshotOptions.quality);
+
+	// Still refuse the ones that aren't whole, or far out of range
+	const char *wrongArguments[] = { "{\"quality\":4.0001}", "{\"quality\":1e300}", "{\"quality\":-1e300}", "{\"quality\":true}" };
+	for (const char *arguments : wrongArguments) {
+		TEST_ASSERT_EQUAL_MESSAGE(McpReplyKind::Json, callSnapshot(arguments).kind, arguments);
+	}
+}
+
+// A long name used to be cut to fit a buffer, in the middle of a character and without the arguments the agent needs to know
+void test_messages_keep_long_names_whole() {
+	std::string longName;
+	for (int index = 0; index < 60; index++) {
+		longName += "\u00e8";
+	}
+
+	// An unknown argument
+	callSnapshot(("{\"" + longName + "\":1}").c_str());
+	TEST_ASSERT_EQUAL_STRING(("Unknown argument \"" + longName + "\": take_snapshot takes resolution, quality and flash").c_str(), getResultText());
+
+	// An unknown tool
+	sendModern("tools/call", ("\"name\":\"" + longName + "\"").c_str(), longName.c_str());
+	TEST_ASSERT_EQUAL_STRING(("Unknown tool: " + longName).c_str(), response["error"]["message"]);
+}
+
+// A camera without a flash doesn't offer it in its messages either
+void test_messages_leave_out_a_missing_flash() {
+	info.hasFlash = false;
+	callSnapshot("{\"flash\":true}");
+	TEST_ASSERT_EQUAL_STRING("Unknown argument \"flash\": take_snapshot takes resolution and quality", getResultText());
+}
+
 // Without a sensor, the agent is told why instead of getting a failing call
 void test_snapshot_without_a_camera() {
 	info.isCameraAvailable = false;
@@ -356,6 +392,9 @@ int main() {
 	RUN_TEST(test_snapshot_without_arguments);
 	RUN_TEST(test_snapshot_reads_the_arguments);
 	RUN_TEST(test_snapshot_refuses_wrong_arguments);
+	RUN_TEST(test_snapshot_takes_whole_numbers_with_a_decimal_point);
+	RUN_TEST(test_messages_keep_long_names_whole);
+	RUN_TEST(test_messages_leave_out_a_missing_flash);
 	RUN_TEST(test_snapshot_without_a_camera);
 	RUN_TEST(test_refuses_unknown_tools);
 	RUN_TEST(test_gets_the_camera_info);
